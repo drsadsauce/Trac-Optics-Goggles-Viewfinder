@@ -1,0 +1,75 @@
+GLB: trac_optics_source.glb
+File size: 17625512 bytes
+Mesh count: 8
+
+  mesh.name="goggle_body"  vertices=227886
+    bbox min=(-62.7202, -60.5802, -53.5811)
+    bbox max=(62.7202, -17.8903, 19.3341)
+    bbox size=(125.4403, 42.6899, 72.9152)
+    diag=151.2426
+
+  mesh.name="strap_hook_right"  vertices=16150
+    bbox min=(57.0987, -39.5411, -41.2187)
+    bbox max=(65.3343, -16.5989, -24.0086)
+    bbox size=(8.2356, 22.9422, 17.2100)
+    diag=29.8388
+
+  mesh.name="strap_hook_left"  vertices=16033
+    bbox min=(-65.3343, -39.5411, -41.2187)
+    bbox max=(-57.0987, -16.5989, -24.0086)
+    bbox size=(8.2356, 22.9422, 17.2100)
+    diag=29.8388
+
+  mesh.name="buckle_left"  vertices=17404
+    bbox min=(41.5278, -39.4975, -108.5066)
+    bbox max=(56.9051, -16.6425, -96.2583)
+    bbox size=(15.3773, 22.8549, 12.2483)
+    diag=30.1468
+
+  mesh.name="buckle_right"  vertices=17243
+    bbox min=(-56.9051, -39.4975, -108.5066)
+    bbox max=(-41.5278, -16.6425, -96.2583)
+    bbox size=(15.3773, 22.8549, 12.2483)
+    diag=30.1468
+
+  mesh.name="temple_left"  vertices=4997
+    bbox min=(-67.8046, -37.6656, -121.8739)
+    bbox max=(45.4470, -18.4744, -37.3677)
+    bbox size=(113.2517, 19.1912, 84.5062)
+    diag=142.6027
+
+  mesh.name="temple_right"  vertices=4736
+    bbox min=(-45.4470, -37.6656, -123.6659)
+    bbox max=(69.1329, -18.4744, -37.3677)
+    bbox size=(114.5799, 19.1912, 86.2982)
+    diag=144.7212
+
+  mesh.name="nose_bridge"  vertices=45849
+    bbox min=(-14.1161, -52.6772, -9.4827)
+    bbox max=(14.1161, -16.3990, 13.9194)
+    bbox size=(28.2322, 36.2782, 23.4021)
+    diag=51.5832
+
+GLOBAL BOUNDING BOX:
+  min=(-67.8046, -60.5802, -123.6659)
+  max=(69.1329, -16.3990, 19.3341)
+  size=(136.9375, 44.1812, 143.0000)
+  diagonal=202.8617
+
+PROPOSED SETTINGS (GLB units, not mm):
+  minDistance = 10.1431
+  maxDistance = 4057.2337
+  explodeScale = 50.7154
+  cameraDist = 243.4340
+  near = 0.202862
+  far = 10143.0842
+
+NODE->MESH MAPPING:
+  node[0] "goggle_body" -> mesh "goggle_body"
+  node[1] "strap_hook_right" -> mesh "strap_hook_right"
+  node[2] "strap_hook_left" -> mesh "strap_hook_left"
+  node[3] "buckle_left" -> mesh "buckle_left"
+  node[4] "buckle_right" -> mesh "buckle_right"
+  node[5] "temple_left" -> mesh "temple_left"
+  node[6] "temple_right" -> mesh "temple_right"
+  node[7] "nose_bridge" -> mesh "nose_bridge"

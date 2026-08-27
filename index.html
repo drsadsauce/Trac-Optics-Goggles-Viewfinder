@@ -1,0 +1,1711 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Trac Optics Goggle v027 — 3D Exploded Viewer</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  body {
+    background: #1a1a1a;
+    color: #e0e0e0;
+    font-family: 'Segoe UI', system-ui, -apple-system, sans-serif;
+    overflow: hidden;
+    height: 100vh;
+  }
+  #canvas-container { width: 100%; height: 100vh; }
+  canvas { display: block; }
+
+  /* Status overlay */
+  #status {
+    display: none;
+    position: fixed; top: 12px; left: 12px;
+    background: rgba(20,20,25,0.92);
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 8px 12px;
+    font-size: 11px; font-family: 'SF Mono', 'Consolas', monospace;
+    z-index: 100; border-radius: 6px;
+    backdrop-filter: blur(8px);
+    max-width: 320px;
+  }
+  #status .ok { color: #4ade80; }
+  #status .warn { color: #fbbf24; }
+  #status .err { color: #f87171; }
+
+  /* Title bar */
+  #title-bar {
+    position: fixed; top: 12px; left: 50%; transform: translateX(-50%);
+    font-size: 13px; font-weight: 600;
+    z-index: 100;
+    letter-spacing: 0.5px;
+    white-space: nowrap;
+  }
+  #title-bar span { color: #60a5fa; }
+
+  /* Controls panel */
+  #controls {
+    position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%);
+    background: rgba(20,20,25,0.92);
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 10px 16px;
+    z-index: 100; border-radius: 10px;
+    display: flex; gap: 8px; align-items: center;
+    backdrop-filter: blur(8px);
+  }
+  #controls button {
+    background: rgba(255,255,255,0.08);
+    border: 1px solid rgba(255,255,255,0.12);
+    color: #e0e0e0;
+    padding: 6px 14px;
+    font-size: 12px; font-weight: 500;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 0.15s, border-color 0.15s;
+  }
+  #controls button:hover {
+    background: rgba(96,165,250,0.2);
+    border-color: rgba(96,165,250,0.4);
+  }
+  #controls button.active {
+    background: rgba(96,165,250,0.3);
+    border-color: #60a5fa;
+    color: #60a5fa;
+  }
+  .divider { width: 1px; height: 24px; background: rgba(255,255,255,0.1); }
+
+  /* Part info panel */
+  #part-info {
+    position: fixed; top: 12px; right: 12px;
+    background: rgba(20,20,25,0.92);
+    border: 1px solid rgba(255,255,255,0.1);
+    padding: 12px 16px;
+    z-index: 100; border-radius: 8px;
+    backdrop-filter: blur(8px);
+    min-width: 220px;
+    display: none;
+  }
+  #part-info.visible { display: block; }
+  #part-info h3 {
+    font-size: 13px; font-weight: 600;
+    margin-bottom: 6px; color: #60a5fa;
+  }
+  #part-info .meta {
+    font-size: 11px; color: #9ca3af;
+    line-height: 1.6;
+  }
+  #part-info .meta strong { color: #d1d5db; }
+
+  /* Part label markers */
+  .part-label {
+    position: fixed;
+    background: rgba(20,20,25,0.9);
+    border: 1px solid rgba(96,165,250,0.3);
+    padding: 3px 8px;
+    font-size: 10px; font-family: 'SF Mono', 'Consolas', monospace;
+    color: #9ca3af;
+    border-radius: 4px;
+    pointer-events: none;
+    white-space: nowrap;
+    z-index: 50;
+    transition: opacity 0.2s;
+  }
+  .part-label.editable {
+    pointer-events: auto;
+    cursor: grab;
+    border-color: rgba(96,165,250,0.7);
+  }
+  .part-label.editable:active {
+    cursor: grabbing;
+  }
+  .part-label.dragging {
+    pointer-events: none;
+    border-color: #60a5fa;
+    box-shadow: 0 0 8px rgba(96,165,250,0.5);
+  }
+
+  /* Loading overlay */
+  #loading-overlay {
+    position: fixed; inset: 0;
+    background: #1a1a1a;
+    display: flex; align-items: center; justify-content: center;
+    z-index: 1000;
+    flex-direction: column; gap: 16px;
+  }
+  #loading-overlay .spinner {
+    width: 40px; height: 40px;
+    border: 3px solid rgba(96,165,250,0.2);
+    border-top-color: #60a5fa;
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  #loading-overlay p { color: #6b7280; font-size: 13px; }
+
+  /* Legend */
+  #legend {
+    position: fixed; bottom: 60px; left: 16px;
+    background: rgba(20,20,25,0.88);
+    border: 1px solid rgba(255,255,255,0.08);
+    padding: 10px 14px;
+    z-index: 100; border-radius: 8px;
+    font-size: 11px;
+    backdrop-filter: blur(8px);
+    display: none;
+  }
+  #legend.visible { display: block; }
+  #legend h4 { font-size: 11px; font-weight: 600; margin-bottom: 6px; color: #9ca3af; }
+  .legend-item { display: flex; align-items: center; gap: 6px; margin: 3px 0; }
+  .legend-dot { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+  .legend-item span { color: #9ca3af; }
+
+  /* Responsive */
+  @media (max-width: 640px) {
+    #controls { padding: 8px 12px; }
+    #controls button { padding: 5px 10px; font-size: 11px; }
+    #part-info { min-width: 180px; }
+    #title-bar { font-size: 11px; padding: 6px 14px; }
+  }
+
+  /* Dev panel (lil-gui) — dark theme matching UI */
+  .lil-gui {
+    --background: rgba(18, 18, 24, 0.95);
+    --text: #d1d5db;
+    --title-background: #1e1e2e;
+    --brand: #60a5fa;
+    --widget-color: #3a3a4a;
+    --hover-color: #4a4a5a;
+    --focus-color: #60a5fa;
+    --number-color: #60a5fa;
+    --string-color: #a5b4fc;
+    font-size: 11px;
+    font-family: 'SF Mono', 'Consolas', monospace;
+  }
+  .lil-gui .title { font-weight: 600; letter-spacing: 0.5px; }
+</style>
+</head>
+<body>
+
+<div id="loading-overlay">
+  <div class="spinner"></div>
+  <p>Loading Trac Optics Goggle v027…</p>
+</div>
+
+<div id="canvas-container"></div>
+
+<div id="status">Initializing…</div>
+
+<div id="title-bar">Trac Optics</div>
+
+<div id="part-info">
+  <h3 id="info-name">—</h3>
+  <div class="meta" id="info-meta"></div>
+</div>
+
+<div id="controls">
+  <button id="btn-explode" onclick="toggleExplode()">Explode</button>
+  <button id="btn-labels" onclick="toggleLabels()">Labels</button>
+  <div class="divider"></div>
+  <button id="btn-pause" onclick="togglePause()">Pause</button>
+  <button id="btn-reset" onclick="resetCamera()">Reset View</button>
+</div>
+
+<div id="legend">
+  <h4>Parts</h4>
+  <div id="legend-items"></div>
+</div>
+
+<!-- Three.js r128 (CDN) -->
+<script src="three.min.js"></script>
+<script src="OrbitControls.js"></script>
+<script src="GLTFLoader.js"></script>
+
+<!-- lil-gui for dev panel -->
+<script src="lil-gui.umd.min.js"></script>
+
+<script>
+// ============================================================
+// PART DEFINITIONS
+// ============================================================
+// explodeDistance = absolute model-space units per part (calibrated)
+// cluster = parent group that parts belong to (for hierarchical offsets)
+const PARTS = [
+  {
+    id: 'goggle_body',
+    name: 'Main Goggle Body / Visor',
+    explodeDistance: 25,
+    cluster: 'main',
+    color: 0x151515,
+    roughness: 0.95,
+    metalness: 0.0,
+    verts: 227886,
+    tris: 282434,
+    material: 'MatteBlack'
+  },
+  {
+    id: 'nose_bridge',
+    name: 'Nose Bridge',
+    explodeDistance: 35,
+    cluster: 'nose',
+    color: 0x0a0a0a,
+    roughness: 0.95,
+    metalness: 0.0,
+    verts: 45849,
+    tris: 55962,
+    material: 'MatteBlack'
+  },
+  {
+    id: 'strap_hook_right',
+    name: 'Right Strap Hook',
+    explodeDistance: 50,
+    cluster: 'strap_right',
+    color: 0x1a1a1a,
+    roughness: 0.80,
+    metalness: 0.02,
+    verts: 16150,
+    tris: 19585,
+    material: 'Plastic'
+  },
+  {
+    id: 'strap_hook_left',
+    name: 'Left Strap Hook',
+    explodeDistance: 50,
+    cluster: 'strap_left',
+    color: 0x1a1a1a,
+    roughness: 0.80,
+    metalness: 0.02,
+    verts: 16033,
+    tris: 19435,
+    material: 'Plastic'
+  },
+  {
+    id: 'buckle_right',
+    name: 'Right Tri-glide Slide Buckle',
+    explodeDistance: 85,
+    cluster: 'strap_left',
+    // buckleSecondary = true → gets local offset from hook parent
+    buckleSecondary: true,
+    color: 0x0a0a0a,
+    roughness: 0.95,
+    metalness: 0.0,
+    verts: 17243,
+    tris: 20188,
+    material: 'MatteBlack'
+  },
+  {
+    id: 'buckle_left',
+    name: 'Left Tri-glide Slide Buckle',
+    explodeDistance: 85,
+    cluster: 'strap_right',
+    buckleSecondary: true,
+    color: 0x0a0a0a,
+    roughness: 0.95,
+    metalness: 0.0,
+    verts: 17404,
+    tris: 20432,
+    material: 'MatteBlack'
+  },
+  {
+    id: 'temple_right',
+    name: 'Right Temple Arm / Housing',
+    explodeDistance: 50,
+    cluster: 'temple_right',
+    color: 0x0a0a0a,
+    roughness: 0.95,
+    metalness: 0.0,
+    verts: 4736,
+    tris: 5219,
+    material: 'MatteBlack'
+  },
+  {
+    id: 'temple_left',
+    name: 'Left Temple Arm / Housing',
+    explodeDistance: 50,
+    cluster: 'temple_left',
+    color: 0x0a0a0a,
+    roughness: 0.95,
+    metalness: 0.0,
+    verts: 4997,
+    tris: 5663,
+    material: 'MatteBlack'
+  }
+];
+
+
+// ============================================================
+// SCENE SETUP (debug.html's working config)
+// ============================================================
+let scene, camera, renderer, controls;
+let partMeshes = {};
+let rotationState = {};
+let exploded = false;
+let showLabels = false;
+let paused = false;
+let labelElements = [];
+let labelEditActive = false;
+let labelDragOffsets = {};
+let labelDragActive = false;
+let customLabels = {};
+let selectedPart = null;
+
+// Explode animation state (frame-rate independent)
+let explodeProgress = 0;    // 0 = assembled, 1 = exploded
+let explodeAnimStart = 0;   // timestamp when animation started
+let explodeAnimDuration = 600; // ms
+let explodeAnimTargets = {}; // { partId: { assembled: Vec3, exploded: Vec3 } }
+let explodeDirections = {};  // { partId: { dir: Vec3, distance: number } }
+let clusterGroups = {};      // { clusterName: Group }
+
+// Scene lights (module-level for dev panel control)
+let ambientLight, hemiLight, keyLight, fillLight, rimLight, bounceLight, pointLight;
+
+const statusEl = document.getElementById('status');
+const partInfoEl = document.getElementById('part-info');
+const infoNameEl = document.getElementById('info-name');
+const infoMetaEl = document.getElementById('info-meta');
+
+function setStatus(msg, cls) {
+  statusEl.innerHTML = '<span class="' + (cls || '') + '">' + msg + '</span>';
+}
+
+function initScene() {
+// === REVERTABLE: debug.html config (no tone mapping, raw PBR). 
+// To revert to previous (ACES tone mapping): change back to THREE.ACESFilmicToneMapping / sRGBEncoding / 0x0d0d0f ===
+  // Renderer
+  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false });
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer.shadowMap.enabled = false;
+  document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+  // Scene
+  scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a1a1a);
+  // Enable ACES tone mapping for better dark-range contrast
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 0.8;
+
+  // Camera — near plane set to 0.1 to prevent z-fighting/clipping at distance
+  camera = new THREE.PerspectiveCamera(
+    45, window.innerWidth / window.innerHeight, 0.1, 2000
+  );
+  camera.position.set(0, 0, 1.5);
+  camera.lookAt(0, 0, 0);
+
+  // Controls
+  controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.enableDamping = true;
+  controls.dampingFactor = 0.08;
+  controls.minDistance = 50;
+  controls.maxDistance = 500;
+  controls.target.set(0, 0.02, 0);
+  controls.autoRotate = true;
+  controls.autoRotateSpeed = 0.5;
+
+  // Lights — optimized for matte dark materials (more punch, better depth)
+  ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+  scene.add(ambientLight);
+  hemiLight = new THREE.HemisphereLight(0xffffff, 0x222222, 0.8);
+  hemiLight.position.set(0, 5, 0);
+  scene.add(hemiLight);
+  // Key light — main form-defining light from front-right-top
+  keyLight = new THREE.DirectionalLight(0xffffff, 1.8);
+  keyLight.position.set(4, 6, 4);
+  scene.add(keyLight);
+  // Fill light — warmer, from front-left for depth
+  fillLight = new THREE.DirectionalLight(0xffeedd, 0.7);
+  fillLight.position.set(-4, 2, 3);
+  scene.add(fillLight);
+  // Back/rim light — edge definition against dark bg
+  rimLight = new THREE.DirectionalLight(0xffffff, 0.6);
+  rimLight.position.set(0, 2, -8);
+  scene.add(rimLight);
+  // Ground bounce — subtle fill from below
+  bounceLight = new THREE.DirectionalLight(0x444444, 0.3);
+  bounceLight.position.set(0, -3, 2);
+  scene.add(bounceLight);
+  // Soft point light for localized surface accent
+  pointLight = new THREE.PointLight(0xffffff, 0.5, 50);
+  pointLight.position.set(2, 3, 5);
+  scene.add(pointLight);
+
+  setStatus('Scene ready — loading GLB…');
+}
+
+// ============================================================
+// GLB LOADING
+// ============================================================
+function loadModel() {
+  if (typeof THREE === 'undefined') {
+    setStatus('FATAL: Three.js not loaded', 'err');
+    return;
+  }
+  if (typeof THREE.GLTFLoader === 'undefined') {
+    setStatus('FATAL: GLTFLoader not loaded', 'err');
+    return;
+  }
+
+  const glbPath = './trac_optics_source.glb?t=' + Date.now();
+  const loader = new THREE.GLTFLoader();
+
+  let lastPct = 0;
+  let timeout = setTimeout(() => {
+    if (lastPct === 0) setStatus('TIMEOUT — CDN or CORS issue', 'err');
+  }, 5000);
+
+  loader.load(
+    glbPath,
+    function (gltf) {
+      clearTimeout(timeout);
+      onModelLoaded(gltf);
+    },
+    function (progress) {
+      if (progress.total) {
+        lastPct = Math.round((progress.loaded / progress.total) * 100);
+        setStatus('Loading GLB: ' + lastPct + '%');
+      }
+    },
+    function (error) {
+      clearTimeout(timeout);
+      setStatus('GLB LOAD FAILED', 'err');
+      console.error('GLB Load Error:', error);
+    }
+  );
+}
+
+// ============================================================
+// MODEL LOADED — use debug.html's centering formula
+// ============================================================
+function onModelLoaded(gltf) {
+  // Collect meshes
+  var meshes = [];
+  gltf.scene.traverse(function (child) {
+    if (child.isMesh) {
+      meshes.push(child);
+    }
+  });
+
+  var totalVerts = 0;
+  var totalTris = 0;
+  meshes.forEach(function (m) {
+    totalVerts += m.geometry.attributes.position.count;
+    var idx = m.geometry.index;
+    totalTris += idx ? idx.count / 3 : m.geometry.attributes.position.count / 3;
+  });
+
+  setStatus('Loaded ' + meshes.length + ' meshes, ' + totalVerts.toLocaleString() + ' verts, ' + Math.round(totalTris).toLocaleString() + ' tris', 'ok');
+  document.getElementById('loading-overlay').style.display = 'none';
+
+  // --- CENTER MODEL (debug.html's proven approach) ---
+  // 1. Compute bounding box from gltf.scene
+  var box = new THREE.Box3().setFromObject(gltf.scene);
+  var center = box.getCenter(new THREE.Vector3());
+  gltf.scene.position.sub(center);
+
+  // 2. Camera distance from bounding box diagonal
+  var size = box.getSize(new THREE.Vector3());
+  var diag = Math.sqrt(size.x * size.x + size.y * size.y + size.z * size.z);
+  var dist = diag * 1.2;
+  if (dist < 0.1) dist = 0.1;
+  camera.position.set(0.15, 0.25, dist);
+  camera.lookAt(0, 0, 0);
+  camera.updateProjectionMatrix();
+  console.log('Camera at (' + camera.position.x.toFixed(2) + ', ' + camera.position.y.toFixed(2) + ', ' + camera.position.z.toFixed(2) + ') diag=' + diag.toFixed(3));
+
+  // 3. Materials — classifyMeshes now handles preserving GLB materials;
+  // only override if mesh has no material or black material
+
+  // 4. Add model to scene (debug.html: scene.add(gltf.scene))
+  scene.add(gltf.scene);
+
+  // 5. CLASSIFY into part groups (keep interactivity)
+  classifyMeshes(meshes);
+
+  // 5b. Initialize rotation state per-part (zeroed)
+  Object.keys(partMeshes).forEach(function (id) {
+    rotationState[id] = { x: 0, y: 0, z: 0 };
+  });
+
+  // 5b. Store original world positions of all meshes BEFORE reparenting
+  // Moving meshes into groups changes their world position. Store originals
+  // so assembled mode can return parts to exact GLTF positions.
+  meshes.forEach(function (m) {
+    var partId = m.userData.partId;
+    if (partId) {
+      partMeshes[partId].originalWorldPos = m.position.clone();
+    }
+  });
+
+  // 6. Load saved label settings
+  loadLabelSettings();
+  loadCamLightSettings();
+
+  // 7. Move meshes from gltf.scene into part groups, then add groups to scene
+  var meshMaterials = [];
+  meshes.forEach(function (m) {
+    var partId = m.userData.partId;
+    if (partId && partMeshes[partId]) {
+      meshMaterials.push({mesh: m, originalMat: m.material});
+      partMeshes[partId].group.add(m);
+    }
+  });
+
+  // Apply materials: preserve GLB materials, only override if black/missing
+  meshMaterials.forEach(function(entry) {
+    var m = entry.mesh;
+    if (!m.material || m.material.color.getHex() === 0x000000) {
+      var partId = m.userData.partId;
+      if (partId) {
+        var part = PARTS.find(function(p) { return p.id === partId; });
+        if (part) {
+          m.material = new THREE.MeshStandardMaterial({
+            color: part.color, roughness: part.roughness,
+            metalness: part.metalness, side: THREE.DoubleSide
+          });
+        }
+      }
+    }
+  });
+
+  // 8. Add groups to scene
+  Object.values(partMeshes).forEach(function (pm) {
+    scene.add(pm.group);
+  });
+
+  // 9. Remove the now-empty gltf.scene container
+  scene.remove(gltf.scene);
+
+  // ============================================================
+  // 11. BUILD HIERARCHICAL CLUSTER GROUPS
+  // ============================================================
+  // Create parent groups for strap clusters so hooks and buckles
+  // travel outward together, then buckles get a local secondary offset.
+  var CLUSTER_NAMES = ['strap_right', 'strap_left', 'temple_right', 'temple_left'];
+  CLUSTER_NAMES.forEach(function(name) {
+    clusterGroups[name] = new THREE.Group();
+    clusterGroups[name].userData.clusterName = name;
+  });
+
+  Object.entries(partMeshes).forEach(function ([id, pm]) {
+    var part = PARTS.find(function (p) { return p.id === id; });
+    if (!part) return;
+
+    var cluster = part.cluster;
+    if (CLUSTER_NAMES.indexOf(cluster) >= 0) {
+      // Attach to cluster parent
+      clusterGroups[cluster].add(pm.group);
+      pm.clusterName = cluster;
+    }
+  });
+
+  // Add cluster groups to scene
+  Object.values(clusterGroups).forEach(function (cg) {
+    scene.add(cg);
+  });
+
+  // Center orbit controls target on the actual scene bounding box (after reparenting)
+  var finalBox = new THREE.Box3().setFromObject(scene);
+  var finalCenter = finalBox.getCenter(new THREE.Vector3());
+  controls.target.copy(finalCenter);
+
+  // ============================================================
+  // 12. COMPUTE EXPLODE DIRECTIONS (XZ-dominant, plane-constrained)
+  // ============================================================
+  // ============================================================
+  // Explicit symmetrical explode directions — no mirrorMap needed.
+  // Each part has its own normalized direction vector.
+  // ============================================================
+
+  Object.entries(partMeshes).forEach(function ([id, pm]) {
+    var part = PARTS.find(function (p) { return p.id === id; });
+    if (!part) return;
+
+    // Use stored original mesh position (before reparenting)
+    var origPos = pm.originalWorldPos ? pm.originalWorldPos.clone() : new THREE.Vector3();
+
+    // Simple position-based directions: left parts → up+left, right parts → up+right
+    var dir = new THREE.Vector3();
+    dir.x = origPos.x >= 0 ? 1.0 : -1.0;
+    dir.y = 0.4;
+    dir.z = origPos.z >= 0 ? -0.1 : 0.1;
+    dir.normalize();
+
+    explodeDirections[id] = {
+      dir: dir,
+      distance: part.explodeDistance
+    };
+  });
+
+  // Second pass: compute assembled and exploded positions for each part
+  Object.entries(partMeshes).forEach(function ([id, pm]) {
+    var part = PARTS.find(function (p) { return p.id === id; });
+    if (!part) return;
+
+    var info = explodeDirections[id];
+    // Assembled position = stored original world position
+    var assembledPos = pm.originalWorldPos ? pm.originalWorldPos.clone() : new THREE.Vector3();
+
+    // Base exploded position: assembled + direction * distance
+    var explodedPos = assembledPos.clone().addScaledVector(info.dir, info.distance);
+
+    // If this is a secondary buckle, use its own explicit direction & distance
+    if (part.buckleSecondary) {
+      explodedPos = assembledPos.clone().addScaledVector(info.dir, info.distance);
+    }
+
+    explodeAnimTargets[id] = {
+      assembled: assembledPos,
+      exploded: explodedPos
+    };
+  });
+
+  // Debug: log cluster group children
+  Object.entries(clusterGroups).forEach(function ([name, cg]) {
+    console.log('Cluster "' + name + '": ' + cg.children.length + ' children');
+  });
+
+  // Debug: log explode directions
+  Object.entries(explodeDirections).forEach(function ([id, info]) {
+    console.log('Explode "' + id + '": dir=(' + info.dir.x.toFixed(2) + ',' + info.dir.y.toFixed(2) + ',' + info.dir.z.toFixed(2) + '), dist=' + info.distance);
+  });
+
+  // Build UI
+  buildLabels();
+  buildLegend();
+  // Build dev panel controls (must be after explodeDirections populated)
+  buildDevPanelControls();
+  setStatus(
+    'OK — ' + meshes.length + ' meshes, ' + totalVerts.toLocaleString() + ' verts, ' + Math.round(totalTris).toLocaleString() + ' tris',
+    'ok'
+  );
+}
+
+// ============================================================
+// PART CLASSIFICATION
+// ============================================================
+function classifyMeshes(allMeshes) {
+  var partDefs = {
+    goggle_body: [], nose_bridge: [],
+    strap_hook_right: [], strap_hook_left: [],
+    buckle_right: [], buckle_left: [],
+    temple_right: [], temple_left: []
+  };
+  var unassigned = [];
+
+  allMeshes.forEach(function (mesh) {
+    var name = (mesh.name || '').toLowerCase();
+    var assigned = classifyByName(name);
+    if (assigned) {
+      partDefs[assigned].push(mesh);
+    } else {
+      unassigned.push(mesh);
+    }
+  });
+
+  // Spatial fallback for unassigned
+  if (unassigned.length > 0) {
+    var box2 = new THREE.Box3().setFromObject(scene);
+    var c2 = new THREE.Vector3();
+    box2.getCenter(c2);
+    unassigned.forEach(function (mesh) {
+      var wp = new THREE.Vector3();
+      mesh.getWorldPosition(wp);
+      var rx = wp.x - c2.x, ry = wp.y - c2.y, rz = wp.z - c2.z;
+      var ax = Math.abs(rx), ay = Math.abs(ry), az = Math.abs(rz);
+      if (rx > 0.02 && ay < 0.03 && az < 0.03) partDefs.temple_right.push(mesh);
+      else if (rx < -0.02 && ay < 0.03 && az < 0.03) partDefs.temple_left.push(mesh);
+      else if (rx > 0.02 && ry > 0.02) partDefs.buckle_right.push(mesh);
+      else if (rx < -0.02 && ry > 0.02) partDefs.buckle_left.push(mesh);
+      else if (Math.abs(rx) < 0.02 && rz > 0) partDefs.nose_bridge.push(mesh);
+      else if (Math.abs(rx) > 0.03 && Math.abs(ry) < 0.03) {
+        if (rx > 0) partDefs.strap_hook_right.push(mesh);
+        else partDefs.strap_hook_left.push(mesh);
+      }
+      else partDefs.goggle_body.push(mesh);
+    });
+  }
+
+  // Build groups
+  Object.entries(partDefs).forEach(function ([partId, meshes]) {
+    var part = PARTS.find(function (p) { return p.id === partId; });
+    if (!part) return;
+    var group = new THREE.Group();
+    group.userData.partId = partId;
+    meshes.forEach(function (mesh) {
+      // Always override — GLB materials don't match real-world colors
+      mesh.material = new THREE.MeshStandardMaterial({
+        color: part.color, roughness: part.roughness,
+        metalness: part.metalness, side: THREE.DoubleSide
+      });
+      mesh.userData.partId = partId;
+      mesh.userData.selectable = true;
+      group.add(mesh);
+    });
+    partMeshes[partId] = { group: group, meshes: meshes, part: part };
+  });
+
+  var classifiedCount = Object.values(partMeshes).reduce(function (s, pm) { return s + pm.meshes.length; }, 0);
+  console.log('Classified ' + classifiedCount + '/' + allMeshes.length + ' meshes');
+  Object.entries(partMeshes).forEach(function ([id, pm]) {
+    console.log('  ' + id + ': ' + pm.meshes.length + ' mesh(es)');
+  });
+}
+
+function classifyByName(name) {
+  if (name.includes('goggle') || name.includes('visor') || name.includes('body') ||
+      name.includes('frame') || name.includes('main') || name.includes('object_1')) return 'goggle_body';
+  if (name.includes('nose') || name.includes('bridge') || name.includes('object_5')) return 'nose_bridge';
+  // Check left before right (order matters — first match wins)
+  if (name.includes('hook_left') || (name.includes('hook') && name.includes('left'))) return 'strap_hook_left';
+  if (name.includes('hook_right') || (name.includes('hook') && name.includes('right')) || name.includes('hook.1')) return 'strap_hook_right';
+  if (name.includes('buckle_right') || (name.includes('buckle') && name.includes('right')) || name.includes('tri-glide') || name.includes('tri-glide_right')) return 'buckle_left';
+  if (name.includes('buckle_left') || (name.includes('buckle') && name.includes('left'))) return 'buckle_right';
+  if (name.includes('temple_left') || (name.includes('temple') && name.includes('left'))) return 'temple_left';
+  if (name.includes('temple_right') || (name.includes('temple') && name.includes('right')) || name.includes('temple.1')) return 'temple_right';
+  if (name.includes('fil_name')) return null;
+  if (name.match(/object_\\d+/)) return null;
+  return null;
+}
+
+// ============================================================
+// EXPLODE / COLLAPSE — frame-rate independent, render-loop driven
+// ============================================================
+function toggleExplode() {
+  exploded = !exploded;
+  document.getElementById('btn-explode').classList.toggle('active', exploded);
+  explodeAnimStart = performance.now();
+}
+
+function easeInOutCubic(t) {
+  return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+}
+
+// ============================================================
+// LABELS
+// ============================================================
+function buildLabels() {
+  labelElements.forEach(function (l) { l.el.remove(); });
+  labelElements = [];
+  Object.entries(partMeshes).forEach(function ([id, pm]) {
+    var part = pm.part;
+    var label = document.createElement('div');
+    label.className = 'part-label';
+    label.textContent = customLabels[id] || part.name;
+    label.style.opacity = '0';
+    // Drag-to-edit listener
+    label.addEventListener('mousedown', function (e) { onMouseDownLabel(e); });
+    document.body.appendChild(label);
+    labelElements.push({ el: label, partId: id, group: pm.group });
+  });
+}
+
+function toggleLabels() {
+  showLabels = !showLabels;
+  document.getElementById('btn-labels').classList.toggle('active', showLabels);
+  labelElements.forEach(function (l) {
+    l.el.style.opacity = showLabels ? '1' : '0';
+    if (showLabels) l.el.classList.add('editable');
+    else l.el.classList.remove('editable');
+  });
+}
+
+function updateLabels() {
+  if (!showLabels) {
+    labelElements.forEach(function (l) {
+      l.el.style.display = 'none';
+    });
+    return;
+  }
+
+  var widthHalf = window.innerWidth / 2;
+  var heightHalf = window.innerHeight / 2;
+  var tempV = new THREE.Vector3();
+
+  labelElements.forEach(function (l) {
+    // Get world position of part center
+    var box = new THREE.Box3().setFromObject(l.group);
+    var center = box.getCenter(new THREE.Vector3());
+    tempV.copy(center);
+
+    // Project to screen space (-1 to +1 NDC)
+    tempV.project(camera);
+
+    // Convert NDC to screen pixels
+    var x = (tempV.x * 0.5 + 0.5) * window.innerWidth;
+    var y = (-tempV.y * 0.5 + 0.5) * window.innerHeight;
+
+    // Check if label should be visible (not behind camera)
+    var behindCamera = tempV.z > 1;
+    var outOfBounds = x < -50 || x > window.innerWidth + 50 || y < -50 || y > window.innerHeight + 50;
+
+    if (!behindCamera && !outOfBounds) {
+      l.el.style.display = 'block';
+
+      // Apply drag offset
+      var off = labelDragOffsets[l.partId];
+      var labelX = x - 60;
+      var labelY = y - 40;
+      if (off) { labelX += off.x; labelY += off.y; }
+
+      // Use transform3d for GPU-composited movement (no re-layout)
+      l.el.style.transform = 'translate3d(' + labelX + 'px, ' + labelY + 'px, 0)';
+      l.el.style.left = '0px';
+      l.el.style.top = '0px';
+    } else {
+      l.el.style.display = 'none';
+    }
+  });
+}
+
+// ============================================================
+// LABEL DRAG-AND-DROP (hidden from dev panel)
+// ============================================================
+var dragState = { active: false, partId: null, startX: 0, startY: 0 };
+
+function onMouseDownLabel(e) {
+  e.preventDefault();
+  e.stopPropagation();
+  var label = e.target.closest('.part-label');
+  if (!label || !label.classList.contains('editable')) return;
+
+  // Find which part this label belongs to
+  var labelData = labelElements.find(function (l) { return l.el === label; });
+  if (!labelData) return;
+
+  dragState = {
+    active: true,
+    partId: labelData.partId,
+    startX: e.clientX,
+    startY: e.clientY,
+    currentOffset: labelDragOffsets[labelData.partId] || { x: 0, y: 0 }
+  };
+  label.classList.add('dragging');
+  document.body.style.cursor = 'grabbing';
+}
+
+function onMouseMoveLabel(e) {
+  if (!dragState.active) return;
+  e.preventDefault();
+
+  var dx = e.clientX - dragState.startX;
+  var dy = e.clientY - dragState.startY;
+
+  var offset = {
+    x: dragState.currentOffset.x + dx,
+    y: dragState.currentOffset.y + dy
+  };
+  labelDragOffsets[dragState.partId] = offset;
+
+  // Update label position immediately
+  var labelData = labelElements.find(function (l) { return l.partId === dragState.partId; });
+  if (labelData) {
+    labelData.el.classList.add('dragging');
+  }
+
+  // Store for save on mouseup
+  dragState.pendingOffset = offset;
+}
+
+function onMouseUpLabel(e) {
+  if (!dragState.active) return;
+
+  // Save the offset
+  if (dragState.pendingOffset) {
+    labelDragOffsets[dragState.partId] = dragState.pendingOffset;
+    saveLabelSettings();
+  }
+
+  // Clean up dragging state
+  var labelData = labelElements.find(function (l) { return l.partId === dragState.partId; });
+  if (labelData) {
+    labelData.el.classList.remove('dragging');
+  }
+
+  dragState = { active: false, partId: null, startX: 0, startY: 0 };
+  document.body.style.cursor = '';
+  updateLabels();
+}
+
+// Register document-level listeners for drag
+document.addEventListener('mousemove', onMouseMoveLabel);
+document.addEventListener('mouseup', onMouseUpLabel);
+
+// ============================================================
+// LEGEND
+// ============================================================
+function buildLegend() {
+  var container = document.getElementById('legend-items');
+  container.innerHTML = '';
+  PARTS.forEach(function (part) {
+    var item = document.createElement('div');
+    item.className = 'legend-item';
+    var dot = document.createElement('div');
+    dot.className = 'legend-dot';
+    dot.style.background = '#' + part.color.toString(16).padStart(6, '0');
+    var text = document.createElement('span');
+    text.textContent = part.name;
+    item.appendChild(dot);
+    item.appendChild(text);
+    container.appendChild(item);
+  });
+}
+
+function toggleLegend() {
+  var legend = document.getElementById('legend');
+  legend.classList.toggle('visible');
+  document.getElementById('btn-legend').classList.toggle('active', legend.classList.contains('visible'));
+}
+
+// ============================================================
+// CAMERA RESET
+// ============================================================
+function resetCamera() {
+  // Reset explode state
+  exploded = false;
+  document.getElementById('btn-explode').classList.remove('active');
+  explodeAnimStart = performance.now();
+
+  // Reset per-part rotations to zero
+  Object.keys(rotationState).forEach(function (id) {
+    rotationState[id] = { x: 0, y: 0, z: 0 };
+  });
+
+  fitCameraToModel();
+  controls.target.set(0, 0.02, 0);
+  controls.update();
+}
+
+// ============================================================
+// AUTO-ROTATION TOGGLE
+// ============================================================
+function togglePause() {
+  paused = !paused;
+  controls.autoRotate = !paused;
+  document.getElementById('btn-pause').textContent = paused ? 'Play' : 'Pause';
+  document.getElementById('btn-pause').classList.toggle('active', paused);
+}
+
+function fitCameraToModel() {
+  // Accumulate bounding box across ALL part groups (use expandByObject, not setFromObject)
+  var box = new THREE.Box3();
+  var first = true;
+  Object.values(partMeshes).forEach(function (pm) {
+    if (first) {
+      box.setFromObject(pm.group);
+      first = false;
+    } else {
+      box.expandByObject(pm.group);
+    }
+  });
+  var size = box.getSize(new THREE.Vector3());
+  var center = box.getCenter(new THREE.Vector3());
+  var diag = Math.sqrt(size.x * size.x + size.y * size.y + size.z * size.z);
+  var dist = diag * 1.2;
+  if (dist < 0.1) dist = 0.1;
+  camera.position.set(0.15, 0.25, dist);
+  camera.updateProjectionMatrix();
+  controls.target.copy(center);
+  controls.update();
+}
+
+// ============================================================
+// PART SELECTION
+// ============================================================
+function selectPart(partId) {
+  if (selectedPart && partMeshes[selectedPart]) {
+    partMeshes[selectedPart].meshes.forEach(function (m) {
+      if (m.material.emissive) m.material.emissive.setHex(0x000000);
+    });
+  }
+  selectedPart = partId;
+  var pm = partMeshes[partId];
+  if (pm) {
+    pm.meshes.forEach(function (m) {
+      if (m.material.emissive) m.material.emissive.setHex(0x1a1a3a);
+    });
+    infoNameEl.textContent = pm.part.name;
+    infoMetaEl.textContent = '';
+    partInfoEl.classList.add('visible');
+  }
+}
+
+function deselectPart() {
+  if (selectedPart && partMeshes[selectedPart]) {
+    partMeshes[selectedPart].meshes.forEach(function (m) {
+      if (m.material.emissive) m.material.emissive.setHex(0x000000);
+    });
+  }
+  selectedPart = null;
+  partInfoEl.classList.remove('visible');
+}
+
+function getDirLabel(dir) {
+  var parts = [];
+  if (dir.x > 0.1) parts.push('Right');
+  if (dir.x < -0.1) parts.push('Left');
+  if (dir.y > 0.1) parts.push('Up');
+  if (dir.y < -0.1) parts.push('Down');
+  if (dir.z > 0.1) parts.push('Forward');
+  if (dir.z < -0.1) parts.push('Back');
+  return parts.length ? parts.join(' + ') : 'None';
+}
+
+// ============================================================
+// RAYCASTING (click/hover)
+// ============================================================
+var raycaster = new THREE.Raycaster();
+var mouse = new THREE.Vector2();
+
+document.getElementById('canvas-container').addEventListener('click', function (event) {
+  var rect = renderer.domElement.getBoundingClientRect();
+  mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  var allMeshes2 = Object.values(partMeshes).flatMap(function (pm) { return pm.meshes; });
+  var intersects = raycaster.intersectObjects(allMeshes2, false);
+  if (intersects.length > 0) selectPart(intersects[0].object.userData.partId);
+  else deselectPart();
+});
+
+document.getElementById('canvas-container').addEventListener('mousemove', function (event) {
+  var rect = renderer.domElement.getBoundingClientRect();
+  mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+  mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  raycaster.setFromCamera(mouse, camera);
+  var allMeshes2 = Object.values(partMeshes).flatMap(function (pm) { return pm.meshes; });
+  var intersects = raycaster.intersectObjects(allMeshes2, false);
+  renderer.domElement.style.cursor = intersects.length > 0 ? 'pointer' : 'grab';
+});
+
+// ============================================================
+// ANIMATION LOOP — drives explode animation + label projection
+// ============================================================
+function animate() {
+  requestAnimationFrame(animate);
+  controls.update();
+
+  // --- Explode animation (frame-rate independent) ---
+  var t = (performance.now() - explodeAnimStart) / explodeAnimDuration;
+  t = Math.max(0, Math.min(1, t));
+  var eased = easeInOutCubic(t);
+
+  // Determine current progress: 0→1 for explode, 1→0 for collapse
+  var progress = exploded ? eased : (1 - eased);
+
+  // Update part group positions (direct children of scene)
+  Object.entries(partMeshes).forEach(function ([id, pm]) {
+    var targets = explodeAnimTargets[id];
+    if (!targets) return;
+
+    var p = new THREE.Vector3();
+    p.lerpVectors(targets.assembled, targets.exploded, progress);
+    // Always move each part's own group so shared clusters don't overwrite each other
+    pm.group.position.copy(p);
+    // Apply per-part rotation from dev panel controls
+    var rot = rotationState[id];
+    if (rot) pm.group.rotation.set(rot.x, rot.y, rot.z);
+  });
+
+  // --- Update labels + SVG leader lines ---
+  updateLabels();
+
+  renderer.render(scene, camera);
+}
+
+// ============================================================
+// RESIZE
+// ============================================================
+window.addEventListener('resize', function () {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+
+// ============================================================
+// DEV PANEL — lil-gui explode inspector
+// ============================================================
+// Hidden by default; toggle with 'D' key or ?dev=true URL param
+let devPanel = null;
+let devPanelVisible = false;
+let devPanelBuilt = false;
+
+function isDevMode() {
+  return window.location.search.includes('dev=true');
+}
+
+function toggleDevPanel() {
+  devPanelVisible = !devPanelVisible;
+  if (devPanel) {
+    devPanel.domElement.style.display = devPanelVisible ? '' : 'none';
+  }
+}
+
+function initDevPanel() {
+  devPanel = new lil.GUI({ title: 'Explode Dev' });
+  devPanel.domElement.style.display = isDevMode() ? '' : 'none';
+  devPanel.domElement.style.zIndex = '9999';
+  devPanel.domElement.style.position = 'fixed';
+  devPanel.domElement.style.top = '0';
+  devPanel.domElement.style.right = '0';
+  document.body.appendChild(devPanel.domElement);
+}
+
+function buildDevPanelControls() {
+  if (devPanelBuilt) return;
+  devPanelBuilt = true;
+
+  PARTS.forEach(function (part) {
+    var info = explodeDirections[part.id];
+    if (!info) return;
+    var folder = devPanel.addFolder(part.name);
+    folder.add(info.dir, 'x', -1, 1, 0.01).name('Dir X').onChange(function () { info.dir.normalize(); rebuildAnimationTargets(); });
+    folder.add(info.dir, 'y', -1, 1, 0.01).name('Dir Y').onChange(function () { info.dir.normalize(); rebuildAnimationTargets(); });
+    folder.add(info.dir, 'z', -1, 1, 0.01).name('Dir Z').onChange(function () { info.dir.normalize(); rebuildAnimationTargets(); });
+    folder.add(info, 'distance', 0, 150, 1).name('Distance').onChange(rebuildAnimationTargets);
+  });
+
+  // Labels
+  var labelsFolder = devPanel.addFolder('Labels');
+  labelsFolder.add({ editLabel: function () {
+    var partId = prompt('Enter part ID:\n' + PARTS.map(function (p) { return '  ' + p.id; }).join('\n'));
+    if (!partId || !customLabels.hasOwnProperty(partId)) return alert('Invalid part ID');
+    var currentName = customLabels[partId] || PARTS.find(function (p) { return p.id === partId; })?.name || partId;
+    var newName = prompt('New label for ' + partId + ':', currentName);
+    if (newName !== null) {
+      customLabels[partId] = newName.trim();
+      saveLabelSettings();
+      updateLabelDisplay(partId);
+    }
+  }}, 'editLabel').name('Edit Part Label');
+  labelsFolder.add({ clearAll: function () {
+    customLabels = {};
+    saveLabelSettings();
+    labelElements.forEach(function (l) {
+      var part = PARTS.find(function (p) { return p.id === l.partId; });
+      l.el.textContent = part ? part.name : l.partId;
+    });
+  }}, 'clearAll').name('Clear All Labels');
+
+  // Camera & Lighting
+  var camLight = devPanel.addFolder('Camera & Lighting');
+
+  // Camera Position
+  var camPos = camera.position;
+  var camFolder = camLight.addFolder('Camera');
+  camFolder.add(camPos, 'x', -200, 200, 1).name('Pos X').onChange(function () {
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+  camFolder.add(camPos, 'y', -200, 200, 1).name('Pos Y').onChange(function () {
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+  camFolder.add(camPos, 'z', 50, 500, 1).name('Pos Z').onChange(function () {
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+
+  // Camera Target
+  var camTarget = controls.target;
+  var tgtFolder = camLight.addFolder('Target');
+  tgtFolder.add(camTarget, 'x', -100, 100, 1).name('Target X').onChange(function () {
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+  tgtFolder.add(camTarget, 'y', -100, 100, 1).name('Target Y').onChange(function () {
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+  tgtFolder.add(camTarget, 'z', -100, 100, 1).name('Target Z').onChange(function () {
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+
+  // Reset Camera
+  camLight.add({ resetCam: function () {
+    camPos.set(0, 0, 1.5);
+    camTarget.set(0, 0.02, 0);
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  }}, 'resetCam').name('Reset Camera');
+
+  // Lighting controls
+  var lightFolder = camLight.addFolder('Lighting');
+
+  // Ambient
+  var ambObj = { intensity: ambientLight.intensity };
+  lightFolder.add(ambObj, 'intensity', 0, 2, 0.01).name('Ambient Intensity').onChange(function (v) {
+    ambientLight.intensity = v;
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+
+  // Hemisphere
+  var hemiObj = { intensity: hemiLight.intensity };
+  lightFolder.add(hemiObj, 'intensity', 0, 2, 0.01).name('Hemi Intensity').onChange(function (v) {
+    hemiLight.intensity = v;
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+  var hemiPos = hemiLight.position;
+  lightFolder.add(hemiPos, 'x', -20, 20, 1).name('Hemi Pos X').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(hemiPos, 'y', -20, 20, 1).name('Hemi Pos Y').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(hemiPos, 'z', -20, 20, 1).name('Hemi Pos Z').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+
+  // Key Light
+  var keyObj = { intensity: keyLight.intensity };
+  lightFolder.add(keyObj, 'intensity', 0, 5, 0.1).name('Key Intensity').onChange(function (v) {
+    keyLight.intensity = v;
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+  var keyPos = keyLight.position;
+  lightFolder.add(keyPos, 'x', -20, 20, 1).name('Key Pos X').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(keyPos, 'y', -20, 20, 1).name('Key Pos Y').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(keyPos, 'z', -20, 20, 1).name('Key Pos Z').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+
+  // Fill Light
+  var fillObj = { intensity: fillLight.intensity };
+  lightFolder.add(fillObj, 'intensity', 0, 3, 0.1).name('Fill Intensity').onChange(function (v) {
+    fillLight.intensity = v;
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+  var fillPos = fillLight.position;
+  lightFolder.add(fillPos, 'x', -20, 20, 1).name('Fill Pos X').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(fillPos, 'y', -20, 20, 1).name('Fill Pos Y').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(fillPos, 'z', -20, 20, 1).name('Fill Pos Z').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+
+  // Rim Light
+  var rimObj = { intensity: rimLight.intensity };
+  lightFolder.add(rimObj, 'intensity', 0, 2, 0.01).name('Rim Intensity').onChange(function (v) {
+    rimLight.intensity = v;
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+  var rimPos = rimLight.position;
+  lightFolder.add(rimPos, 'x', -20, 20, 1).name('Rim Pos X').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(rimPos, 'y', -20, 20, 1).name('Rim Pos Y').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(rimPos, 'z', -20, 20, 1).name('Rim Pos Z').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+
+  // Bounce Light
+  var bounceObj = { intensity: bounceLight.intensity };
+  lightFolder.add(bounceObj, 'intensity', 0, 2, 0.01).name('Bounce Intensity').onChange(function (v) {
+    bounceLight.intensity = v;
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+  var bouncePos = bounceLight.position;
+  lightFolder.add(bouncePos, 'x', -20, 20, 1).name('Bounce Pos X').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(bouncePos, 'y', -20, 20, 1).name('Bounce Pos Y').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(bouncePos, 'z', -20, 20, 1).name('Bounce Pos Z').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+
+  // Point Light
+  var ptObj = { intensity: pointLight.intensity };
+  lightFolder.add(ptObj, 'intensity', 0, 3, 0.1).name('Point Intensity').onChange(function (v) {
+    pointLight.intensity = v;
+    renderer.render(scene, camera);
+    saveCamLightSettings();
+  });
+  var ptPos = pointLight.position;
+  lightFolder.add(ptPos, 'x', -20, 20, 1).name('Point Pos X').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(ptPos, 'y', -20, 20, 1).name('Point Pos Y').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+  lightFolder.add(ptPos, 'z', -20, 20, 1).name('Point Pos Z').onChange(function () {
+    saveCamLightSettings();
+    renderer.render(scene, camera);
+  });
+
+  // Reset Lighting Default
+  lightFolder.add({ resetLighting: function () {
+    setDefaultLighting();
+    loadCamLightSettings();
+    renderer.render(scene, camera);
+  }}, 'resetLighting').name('Reset Lighting Default');
+
+  // Global actions
+  var actions = devPanel.addFolder('Actions');
+  actions.add({ autoRotateSpeed: 0.5 }, 'autoRotateSpeed', 0, 5, 0.1).name('Rotation Speed').onChange(function (v) {
+    controls.autoRotateSpeed = parseFloat(v);
+    localStorage.setItem('trac_optics_autoRotateSpeed', v);
+  });
+  actions.add({ reset: function () {
+    PARTS.forEach(function (part) {
+      var dir = explodeDirections[part.id].dir;
+      var origPos = partMeshes[part.id]?.originalWorldPos;
+      if (origPos) {
+        dir.set(
+          origPos.x >= 0 ? 1 : -1,
+          0.4,
+          origPos.z >= 0 ? -0.1 : 0.1
+        ).normalize();
+        explodeDirections[part.id].distance = part.explodeDistance;
+      }
+      rebuildAnimationTargets();
+    });
+  }}, 'reset').name('Reset All');
+
+  actions.add({ exportConfig: function () {
+    var config = {};
+    PARTS.forEach(function (part) {
+      var info = explodeDirections[part.id];
+      config[part.id] = {
+        dirX: parseFloat(info.dir.x.toFixed(3)),
+        dirY: parseFloat(info.dir.y.toFixed(3)),
+        dirZ: parseFloat(info.dir.z.toFixed(3)),
+        distance: info.distance
+      };
+    });
+    console.log('// === EXPLODE CONFIG EXPORT ===');
+    console.log(JSON.stringify(config, null, 2));
+  }}, 'exportConfig').name('Export Config');
+
+  // Label editing section
+  var labelFolder = devPanel.addFolder('Labels');
+  labelFolder.add({ editLabel: function () {
+    var partId = prompt('Enter part ID to edit label:\n' + 
+      PARTS.map(p => p.id).join('\n'));
+    if (!partId) return;
+    var currentLabel = customLabels[partId] || 'Default: ' + partId;
+    var newName = prompt('Edit label for ' + partId + ':', currentLabel);
+    if (newName && newName.trim()) {
+      customLabels[partId] = newName.trim();
+      saveLabelSettings();
+      updateLabelDisplay(partId);
+      console.log('Label updated: ' + partId + ' -> ' + newName.trim());
+    }
+  }}, 'editLabel').name('Edit Part Label');
+  
+  labelFolder.add({ clearLabels: function () {
+    customLabels = {};
+    saveLabelSettings();
+    PARTS.forEach(function (part) { updateLabelDisplay(part.id); });
+    console.log('All custom labels cleared');
+  }}, 'clearLabels').name('Clear All Labels');
+}
+
+function rebuildAnimationTargets() {
+  Object.entries(partMeshes).forEach(function ([id, pm]) {
+    var part = PARTS.find(function (p) { return p.id === id; });
+    if (!part) return;
+    var info = explodeDirections[id];
+    var assembledPos = pm.originalWorldPos ? pm.originalWorldPos.clone() : new THREE.Vector3();
+    var explodedPos = assembledPos.clone().addScaledVector(info.dir, info.distance);
+    explodeAnimTargets[id] = { assembled: assembledPos, exploded: explodedPos };
+  });
+}
+// ============================================================
+// END DEV PANEL
+// ============================================================
+
+// ============================================================
+// KEYBOARD SHORTCUTS
+// ============================================================
+window.addEventListener('keydown', function (e) {
+  if (e.key === ' ' || e.code === 'Space') { e.preventDefault(); toggleExplode(); }
+  else if (e.key === 'l' || e.key === 'L') toggleLabels();
+  else if (e.key === 'w' || e.key === 'W') toggleLabelEdit();
+  else if (e.key === 'r' || e.key === 'R') resetCamera();
+  else if (e.key === 'p' || e.key === 'P') togglePause();
+  else if (e.key === 'd' || e.key === 'D') toggleDevPanel();
+  else if (e.key === 'Escape') deselectPart();
+});
+
+// ============================================================
+// LABEL EDIT (drag-to-reposition with persistence)
+// ============================================================
+function loadLabelSettings() {
+  try {
+    var saved = localStorage.getItem('trac_optics_label_settings');
+    if (saved) {
+      var data = JSON.parse(saved);
+      if (data.positions) labelDragOffsets = data.positions;
+      if (data.names) customLabels = data.names;
+    }
+  } catch (e) { console.warn('Failed to load label settings:', e); }
+}
+
+function saveLabelSettings() {
+  try {
+    localStorage.setItem('trac_optics_label_settings', JSON.stringify({
+      positions: labelDragOffsets,
+      names: customLabels
+    }));
+  } catch (e) { console.warn('Failed to save label settings:', e); }
+}
+
+// ============================================================
+// CAMERA & LIGHTING PERSISTENCE
+// ============================================================
+function setDefaultLighting() {
+  ambientLight.intensity = 0.5;
+  hemiLight.intensity = 0.8;
+  hemiLight.position.set(0, 5, 0);
+  keyLight.intensity = 1.8;
+  keyLight.position.set(4, 6, 4);
+  fillLight.intensity = 0.7;
+  fillLight.position.set(-4, 2, 3);
+  rimLight.intensity = 0.6;
+  rimLight.position.set(0, 2, -8);
+  bounceLight.intensity = 0.3;
+  bounceLight.position.set(0, -3, 2);
+  pointLight.intensity = 0.5;
+  pointLight.position.set(2, 3, 5);
+}
+
+function saveCamLightSettings() {
+  try {
+    var data = {
+      camera: {
+        x: camera.position.x,
+        y: camera.position.y,
+        z: camera.position.z,
+        targetX: controls.target.x,
+        targetY: controls.target.y,
+        targetZ: controls.target.z
+      },
+      lights: {
+        ambientIntensity: ambientLight.intensity,
+        hemiIntensity: hemiLight.intensity,
+        hemiX: hemiLight.position.x,
+        hemiY: hemiLight.position.y,
+        hemiZ: hemiLight.position.z,
+        keyIntensity: keyLight.intensity,
+        keyX: keyLight.position.x,
+        keyY: keyLight.position.y,
+        keyZ: keyLight.position.z,
+        fillIntensity: fillLight.intensity,
+        fillX: fillLight.position.x,
+        fillY: fillLight.position.y,
+        fillZ: fillLight.position.z,
+        rimIntensity: rimLight.intensity,
+        rimX: rimLight.position.x,
+        rimY: rimLight.position.y,
+        rimZ: rimLight.position.z,
+        bounceIntensity: bounceLight.intensity,
+        bounceX: bounceLight.position.x,
+        bounceY: bounceLight.position.y,
+        bounceZ: bounceLight.position.z,
+        pointIntensity: pointLight.intensity,
+        pointX: pointLight.position.x,
+        pointY: pointLight.position.y,
+        pointZ: pointLight.position.z
+      }
+    };
+    localStorage.setItem('trac_optics_cam_light_settings', JSON.stringify(data));
+  } catch (e) { console.warn('Failed to save camera/lighting settings:', e); }
+}
+
+function loadCamLightSettings() {
+  try {
+    var saved = localStorage.getItem('trac_optics_cam_light_settings');
+    if (saved) {
+      var data = JSON.parse(saved);
+      if (data.camera) {
+        camera.position.set(data.camera.x || 0, data.camera.y || 0, data.camera.z || 1.5);
+        if (data.camera.targetX != null) controls.target.x = data.camera.targetX;
+        if (data.camera.targetY != null) controls.target.y = data.camera.targetY;
+        if (data.camera.targetZ != null) controls.target.z = data.camera.targetZ;
+      }
+      if (data.lights) {
+        if (data.lights.ambientIntensity != null) ambientLight.intensity = data.lights.ambientIntensity;
+        if (data.lights.hemiIntensity != null) hemiLight.intensity = data.lights.hemiIntensity;
+        if (data.lights.hemiX != null) hemiLight.position.x = data.lights.hemiX;
+        if (data.lights.hemiY != null) hemiLight.position.y = data.lights.hemiY;
+        if (data.lights.hemiZ != null) hemiLight.position.z = data.lights.hemiZ;
+        if (data.lights.keyIntensity != null) keyLight.intensity = data.lights.keyIntensity;
+        if (data.lights.keyX != null) keyLight.position.x = data.lights.keyX;
+        if (data.lights.keyY != null) keyLight.position.y = data.lights.keyY;
+        if (data.lights.keyZ != null) keyLight.position.z = data.lights.keyZ;
+        if (data.lights.fillIntensity != null) fillLight.intensity = data.lights.fillIntensity;
+        if (data.lights.fillX != null) fillLight.position.x = data.lights.fillX;
+        if (data.lights.fillY != null) fillLight.position.y = data.lights.fillY;
+        if (data.lights.fillZ != null) fillLight.position.z = data.lights.fillZ;
+        if (data.lights.rimIntensity != null) rimLight.intensity = data.lights.rimIntensity;
+        if (data.lights.rimX != null) rimLight.position.x = data.lights.rimX;
+        if (data.lights.rimY != null) rimLight.position.y = data.lights.rimY;
+        if (data.lights.rimZ != null) rimLight.position.z = data.lights.rimZ;
+        if (data.lights.bounceIntensity != null) bounceLight.intensity = data.lights.bounceIntensity;
+        if (data.lights.bounceX != null) bounceLight.position.x = data.lights.bounceX;
+        if (data.lights.bounceY != null) bounceLight.position.y = data.lights.bounceY;
+        if (data.lights.bounceZ != null) bounceLight.position.z = data.lights.bounceZ;
+        if (data.lights.pointIntensity != null) pointLight.intensity = data.lights.pointIntensity;
+        if (data.lights.pointX != null) pointLight.position.x = data.lights.pointX;
+        if (data.lights.pointY != null) pointLight.position.y = data.lights.pointY;
+        if (data.lights.pointZ != null) pointLight.position.z = data.lights.pointZ;
+      }
+    }
+  } catch (e) { console.warn('Failed to load camera/lighting settings:', e); }
+}
+
+function toggleLabelEdit() {
+  labelEditActive = !labelEditActive;
+  document.getElementById('btn-label-edit').classList.toggle('active', labelEditActive);
+  labelElements.forEach(function (l) {
+    if (labelEditActive) {
+      l.el.classList.add('editable');
+      l.el.style.cursor = 'grab';
+    } else {
+      l.el.classList.remove('editable');
+      l.el.style.cursor = '';
+    }
+  });
+}
+
+function updateLabelDisplay(partId) {
+  var labelData = labelElements.find(function (l) { return l.partId === partId; });
+  if (!labelData) return;
+  var customName = customLabels[partId];
+  if (customName) {
+    labelData.el.textContent = customName;
+  } else {
+    var part = PARTS.find(function (p) { return p.id === partId; });
+    if (part) labelData.el.textContent = part.name;
+  }
+}
+
+// ============================================================
+// LABEL EDITING (double-click to rename)
+// ============================================================
+var activeEditInput = null;
+
+function startEditLabel(labelEl, partId) {
+  if (activeEditInput) return;
+  var currentText = customLabels[partId] || labelEl.textContent;
+  
+  // Create input overlay
+  var input = document.createElement('input');
+  input.type = 'text';
+  input.value = currentText;
+  input.style.position = 'fixed';
+  input.style.left = labelEl.style.left;
+  input.style.top = labelEl.style.top;
+  input.style.width = labelEl.offsetWidth + 'px';
+  input.style.height = labelEl.offsetHeight + 'px';
+  input.style.padding = '2px 4px';
+  input.style.fontSize = '11px';
+  input.style.fontFamily = 'Arial, sans-serif';
+  input.style.backgroundColor = '#1a1a1a';
+  input.style.color = '#ffffff';
+  input.style.border = '1px solid #00aaff';
+  input.style.borderRadius = '3px';
+  input.style.outline = 'none';
+  input.style.zIndex = '10000';
+  input.style.textAlign = 'center';
+  input.style.boxSizing = 'border-box';
+  input.style.transform = 'translate3d(0,0,0)';
+  
+  // Hide original label
+  labelEl.style.opacity = '0';
+  labelEl._editPartId = partId;
+  
+  document.body.appendChild(input);
+  activeEditInput = input;
+  
+  input.focus();
+  input.select();
+  
+  var partLabel = labelElements.find(function (l) { return l.el === labelEl; });
+  var partName = partLabel ? partLabel.group.part.name : partId;
+  
+  input.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter') {
+      commitEdit();
+    } else if (e.key === 'Escape') {
+      cancelEdit();
+    }
+  });
+  
+  input.addEventListener('blur', function () {
+    setTimeout(commitEdit, 100);
+  });
+  
+  function commitEdit() {
+    if (!activeEditInput) return;
+    var newName = input.value.trim();
+    if (newName) {
+      customLabels[partId] = newName;
+      labelEl.textContent = newName;
+    }
+    saveLabelSettings();
+    document.body.removeChild(input);
+    activeEditInput = null;
+    labelEl.style.opacity = showLabels ? '1' : '0';
+    delete labelEl._editPartId;
+  }
+  
+  function cancelEdit() {
+    if (!activeEditInput) return;
+    document.body.removeChild(input);
+    activeEditInput = null;
+    labelEl.style.opacity = showLabels ? '1' : '0';
+    delete labelEl._editPartId;
+  }
+}
+
+// ============================================================
+// INIT
+// ============================================================
+// Load saved rotation speed
+try {
+  var savedSpeed = localStorage.getItem('trac_optics_autoRotateSpeed');
+  if (savedSpeed) {
+    controls.autoRotateSpeed = parseFloat(savedSpeed);
+  }
+} catch (e) { console.warn('Failed to load rotation speed:', e); }
+initScene();
+loadModel();
+initDevPanel();
+animate();
+</script>
+</body>
+</html>
